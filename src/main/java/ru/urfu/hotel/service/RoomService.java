@@ -7,6 +7,10 @@ import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.urfu.hotel.entity.Floor;
@@ -14,6 +18,7 @@ import ru.urfu.hotel.entity.Room;
 import ru.urfu.hotel.entity.RoomType;
 import ru.urfu.hotel.repository.FloorRepository;
 import ru.urfu.hotel.repository.RoomRepository;
+import ru.urfu.hotel.web.dto.RoomCard;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -22,15 +27,21 @@ import java.util.List;
 @Service
 public class RoomService {
 
+    private static final Logger log = LoggerFactory.getLogger(RoomService.class);
+
     private final RoomRepository roomRepository;
     private final FloorRepository floorRepository;
+    private final RoomRatingService roomRatingService;
 
     @PersistenceContext
     private EntityManager entityManager;
 
-    public RoomService(RoomRepository roomRepository, FloorRepository floorRepository) {
+    public RoomService(RoomRepository roomRepository,
+                       FloorRepository floorRepository,
+                       RoomRatingService roomRatingService) {
         this.roomRepository = roomRepository;
         this.floorRepository = floorRepository;
+        this.roomRatingService = roomRatingService;
     }
 
     @Transactional
@@ -50,7 +61,32 @@ public class RoomService {
         room.setFloor(floor);
         Room saved = roomRepository.save(room);
         initializeFloor(saved);
+        roomRatingService.setPrice(saved.getId(), saved.getPricePerNight());
         return saved;
+    }
+
+    @Cacheable("rooms")
+    @Transactional(readOnly = true)
+    public RoomCard getRoom(Long id) {
+        log.info(">>> кэш пуст: читаю номер {} из PostgreSQL", id);
+        Room room = roomRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException("Room not found: " + id));
+        initializeFloor(room);
+        return RoomCard.from(room);
+    }
+
+    @CacheEvict(cacheNames = "rooms", key = "#id")
+    @Transactional
+    public RoomCard updateRoom(Long id, RoomType roomType, BigDecimal pricePerNight, Integer capacity) {
+        log.info(">>> обновляю номер {} в PostgreSQL, удаляю из кэша и обновляю рейтинг", id);
+        Room room = roomRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException("Room not found: " + id));
+        room.setRoomType(roomType);
+        room.setPricePerNight(pricePerNight);
+        room.setCapacity(capacity);
+        initializeFloor(room);
+        roomRatingService.setPrice(room.getId(), room.getPricePerNight());
+        return RoomCard.from(room);
     }
 
     @Transactional(readOnly = true)

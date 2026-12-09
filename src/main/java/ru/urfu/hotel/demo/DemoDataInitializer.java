@@ -1,6 +1,8 @@
 package ru.urfu.hotel.demo;
 
-import org.springframework.boot.CommandLineRunner;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import ru.urfu.hotel.entity.Booking;
@@ -21,7 +23,8 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 
 @Component
-public class DemoDataInitializer implements CommandLineRunner {
+@Order(1)
+public class DemoDataInitializer implements ApplicationRunner {
 
     private final FloorRepository floorRepository;
     private final RoomRepository roomRepository;
@@ -43,7 +46,7 @@ public class DemoDataInitializer implements CommandLineRunner {
 
     @Override
     @Transactional
-    public void run(String... args) {
+    public void run(ApplicationArguments args) {
         if (floorRepository.count() > 0) {
             return;
         }

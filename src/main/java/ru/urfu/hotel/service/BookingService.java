@@ -10,22 +10,29 @@ import ru.urfu.hotel.repository.BookingRepository;
 import ru.urfu.hotel.repository.GuestRepository;
 import ru.urfu.hotel.repository.RoomRepository;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
 
 @Service
 public class BookingService {
 
+    private static final int BOOKINGS_PER_MINUTE_PER_ROOM = 3;
+    private static final Duration RATE_WINDOW = Duration.ofSeconds(60);
+
     private final BookingRepository bookingRepository;
     private final GuestRepository guestRepository;
     private final RoomRepository roomRepository;
+    private final RateLimiter rateLimiter;
 
     public BookingService(BookingRepository bookingRepository,
                           GuestRepository guestRepository,
-                          RoomRepository roomRepository) {
+                          RoomRepository roomRepository,
+                          RateLimiter rateLimiter) {
         this.bookingRepository = bookingRepository;
         this.guestRepository = guestRepository;
         this.roomRepository = roomRepository;
+        this.rateLimiter = rateLimiter;
     }
 
     @Transactional
@@ -38,6 +45,13 @@ public class BookingService {
                 .orElseThrow(() -> new NotFoundException("Guest not found: " + guestId));
         Room room = roomRepository.findById(roomId)
                 .orElseThrow(() -> new NotFoundException("Room not found: " + roomId));
+
+        if (!rateLimiter.tryAcquire("booking:room:" + roomId, BOOKINGS_PER_MINUTE_PER_ROOM, RATE_WINDOW)) {
+            throw new RateLimitExceededException(
+                    "Слишком много бронирований для номера " + roomId
+                            + ": не более " + BOOKINGS_PER_MINUTE_PER_ROOM + " в минуту"
+            );
+        }
 
         Booking booking = new Booking();
         booking.setGuest(guest);
